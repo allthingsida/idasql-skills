@@ -194,11 +194,11 @@ WHERE s.content LIKE '%config%';
 **"Show me functions that return integers"**
 ```sql
 SELECT name, return_type, arg_count FROM funcs
-WHERE return_is_integral = 1 LIMIT 20;
+WHERE return_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool') LIMIT 20;
 
 -- Or via types_func_args (typedef-aware)
 SELECT DISTINCT type_name FROM types_func_args
-WHERE arg_index = -1 AND is_integral_resolved = 1;
+WHERE arg_index = -1 AND arg_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool');
 ```
 
 **"Show me functions that take 4 string arguments"**
@@ -206,8 +206,8 @@ WHERE arg_index = -1 AND is_integral_resolved = 1;
 SELECT type_name, COUNT(*) as string_args
 FROM types_func_args
 WHERE arg_index >= 0
-  AND is_ptr_resolved = 1
-  AND base_type_resolved IN ('char', 'wchar_t', 'CHAR', 'WCHAR')
+  AND arg_kind = 'ptr'
+  AND arg_ptr_depth = 1 AND arg_pointee_kind IN ('char', 'uchar', 'ushort')
 GROUP BY type_ordinal
 HAVING string_args = 4;
 ```
@@ -215,13 +215,13 @@ HAVING string_args = 4;
 **"Which functions return pointers?"**
 ```sql
 SELECT name, return_type FROM funcs
-WHERE return_is_ptr = 1 ORDER BY name LIMIT 20;
+WHERE return_kind = 'ptr' ORDER BY name LIMIT 20;
 ```
 
 **"Find void functions with many arguments"**
 ```sql
 SELECT name, arg_count FROM funcs
-WHERE return_is_void = 1 AND arg_count >= 4
+WHERE return_kind = 'void' AND arg_count >= 4
 ORDER BY arg_count DESC;
 ```
 

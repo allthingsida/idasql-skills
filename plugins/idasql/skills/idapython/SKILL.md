@@ -1,6 +1,6 @@
 ---
 name: idapython
-description: "Execute IDAPython via idasql, and query idasql from IDAPython with import idasql. Use when SQL surfaces are insufficient and direct IDA SDK access is needed via Python snippets or scripts, or when a script or plugin inside IDA needs SQL over the open database."
+description: "Execute IDAPython via idasql, and query idasql from IDAPython with import idasql. Use when the user asks to run a Python script or snippet on the open database (it runs inside IDA, never with a local python), when SQL surfaces are insufficient and direct IDA SDK access is needed, or when a script or plugin inside IDA needs SQL over the open database."
 allowed-tools:
   - Bash
   - Read
@@ -11,6 +11,16 @@ allowed-tools:
 ---
 
 ## Running IDAPython: the `idapython_runs` table
+
+**A script for the open database runs inside IDA.** When the user gives you a `.py` file or a
+snippet to run, run it here: `path` for a file, and `show_output = 1` so its output also appears in
+IDA's Output window. Never run it with a local `python` first, not even to try it: IDA's modules
+(`idaapi`, `idc`, `idautils`, `ida_*`) exist only inside IDA, and a script that imports none of
+them would run on this machine instead of against the database.
+
+```sql
+INSERT INTO idapython_runs(path, show_output) VALUES ('C:/temp/script.py', 1);
+```
 
 Each run is a row. `INSERT` runs the code (or a file) and records it; `SELECT` reads what it printed.
 
@@ -161,8 +171,9 @@ Rules:
   request, so it fails at once with `idasql.Error` instead of hanging.
 - **SQL -> Python -> SQL works.** Inside an `idapython_runs` run, `import idasql` queries the same
   database; the inner query shares the outer statement's deadline and cancellation.
-- **Python -> SQL -> Python is refused.** An `idapython_runs` INSERT issued through `idasql` fails
-  with a clear error: IDAPython is not re-entrant from there.
+- **Python -> SQL -> Python is refused.** An `idapython_runs` INSERT in SQL that a Python run issued
+  (through `idasql`, or through IDA's `SQL` script language) fails with a clear error: IDAPython
+  runs cannot nest.
 - **Writes are writes.** Changes made through `idasql` are visible to every later query, roll back
   with checkpoints (see the `annotations` skill), and count as writes for the checkpoint redo guard.
 - **Settings follow transactions.** `UPDATE runtime_settings` from Python takes effect when the

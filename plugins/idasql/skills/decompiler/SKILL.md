@@ -339,6 +339,24 @@ Flattened call arguments for easy querying.
 | `arg_obj_name` | TEXT | Object name when the argument is a global object |
 | `arg_num_value` | INT | Numeric value |
 | `arg_str_value` | TEXT | String value |
+| `arg_text` | TEXT | Full C expression rendered by Hex-Rays, with color tags removed |
+
+`arg_text` is copied while the owning decompilation is alive. It handles casts, arithmetic,
+nested calls, constants and C-string escaping; do not rebuild it from `arg_op` or string-table
+contents. Rendering is done only when selected or used by a predicate/order expression. Structural
+queries (including counts) don't pay its formatting cost. Keep `func_addr` constrained so a query
+does not decompile every function. IDs are local to the current decompilation, not persistent IDs
+across edits or reanalysis; identify a call by `(func_addr, call_item_id)`, arguments by `arg_idx`.
+
+```sql
+SELECT call_item_id, call_addr, arg_idx, arg_text
+FROM ctree_call_args WHERE func_addr = 0x401000
+ORDER BY call_item_id, arg_idx;
+```
+
+For direct-callee address identity, join `ctree` at `call_item_id`, then join its `x_id` child and
+compare that child's `obj_addr`. A name match is not a general callee-identity test. Seed callers
+or count actual call sites with `xrefs.kind = 'call'`; `is_code = 1` includes jumps too.
 
 ### microcode
 

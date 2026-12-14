@@ -33,7 +33,7 @@ Manual refresh procedure:
 | `ctree` | virtual | decompiler | 30 | — | Filter by `func_addr` — generator |
 | `microcode` | virtual | decompiler | 12 | — | Hex-Rays microcode (default MMAT_LVARS — the IR below ctree), in exact schema order: `func_addr`, `block_num`, `seq`, `addr`, `opcode`, `canonical_op` (cross-tool canonical P-code-style op), `maturity`, `stage`, `text`, `l_text`, `r_text`, `d_text`; filter by exact function-start `func_addr` (one gen_microcode/func) and optionally `maturity` (`=`/`IN`/`LIKE`/`<`/`<=`/`>`/`>=` on the rung name; exact equality re-lifts at that rung; a coerced non-matching rung yields no rows) |
 | `microcode_operands` | virtual | decompiler | 10 | — | Operand rows over every non-void `minsn_t` l/r/d slot: `func_addr`, `op_seq` (joins `microcode.seq`), `operand_index`, `role` (in\|out), `kind` (reg\|imm\|mem\|var\|result; empty for retained native structural operands), `text`, `value` (integer immediates only; floating immediates remain in `text` with SQL NULL `value`), `size`, `maturity`, `stage`; filter by exact function-start `func_addr` (+ exact `maturity`) |
-| `ctree_call_args` | virtual | decompiler | 16 | — | Filter by `func_addr` — generator |
+| `ctree_call_args` | virtual | decompiler | 17 | — | Filter by `func_addr` — generator |
 | `ctree_lvars` | virtual | decompiler | 12 | UPDATE (`name`, `type`, `comment`) | Filter by `func_addr` |
 | `data_refs` | virtual | xrefs | 6 | — | Cached table of non-code xrefs from every head of each function body (inline data included), with containing function info; `kind` = read / write / offset / text / info / data |
 | `db_info` | virtual | disassembly | 3 | — | |
@@ -45,7 +45,8 @@ Manual refresh procedure:
 | `fchunks` | virtual | disassembly | 6 | — | Raw IDA chunk list, one row per chunk; `owner` is the **primary** owner only (a shared tail lists one owner); `flags` is 64-bit. Use `function_chunks` / `func_at` for complete ownership |
 | `fixups` | virtual | disassembly | 4 | — | |
 | `func_at` | virtual (TVF) | disassembly | 5 (+ hidden `addr`) | — | `func_at(addr)` → `func_addr`, `name`, `chunk_start`, `chunk_end`, `is_tail`: the function(s) owning an address, tail chunks included; one row per owner, no rows outside a function; `addr` is required (errors without it) |
-| `funcs` | virtual | disassembly / annotations | 18 | INSERT/UPDATE/DELETE | Writable: `name`, `prototype`, `comment`, `rpt_comment`, `flags`, `folder_path`; `full_path` and `chunk_count` (last column) are read-only; `size` is the total over all chunks, `end_addr` ends the **entry chunk** only |
+| `funcs` | virtual | disassembly / annotations | 22 | INSERT/UPDATE/DELETE | Writable: `name`, `prototype`, `comment`, `rpt_comment`, `flags`, `folder_path`; `full_path` and `chunk_count` are read-only; `size` is the total over all chunks, `end_addr` ends the **entry chunk** only |
+| `func_params` | virtual | types / disassembly | 12 | — | Attached function-prototype parameters, no Hex-Rays; `func_addr`, zero-based `param_index`, `param_name`, `param_type`, eight `param_` facts; exact-start `func_addr` pushdown |
 | `function_chunks` | virtual | disassembly | 7 | — | `func_addr`, `chunk_start`, `chunk_end`, `block_count`, `total_size`, `is_tail`, `flags`; one row per **owner** (a shared tail appears under every owner); fast `WHERE func_addr = X` |
 | `grep` | virtual | grep | 7 | — | Requires `pattern` |
 | `heads` | virtual | disassembly | 5 | — | Optimized `addr =` and address range/order navigation |
@@ -59,7 +60,7 @@ Manual refresh procedure:
 | `local_type_bookmarks` | virtual | types / annotations | 7 | INSERT (`ordinal`,`description`), UPDATE (`description`,`folder_path`), DELETE | Enumerates the `bookmarks_t` store; INSERT marks a bookmark at a local-type ordinal (refused under idalib on IDA 9.2, whose bookmark store crashes on it). Folder moves require an already-linked bookmark |
 | `instructions` | virtual | disassembly | 70 | UPDATE (format_spec) / DELETE | Filter by exact function-start `func_addr` (NULL outside every function; one row per owner for a shared tail); a DELETE that auto-analysis immediately undoes (code still flows into the instruction) fails |
 | `instruction_operands` | virtual | disassembly | 11 | — | Structured decoded operands; filter by `addr` for one instruction or exact function-start `func_addr` for a function |
-| `local_types` | virtual | types | 6 | — | |
+| `local_types` | virtual | types | 12 | — | |
 | `mappings` | virtual | disassembly | 3 | — | |
 | `names` | virtual | disassembly | 6 | INSERT/UPDATE/DELETE | Writable: `name`, `folder_path`; `full_path` is read-only; a refused name says why (inside an item, already used, invalid) |
 | `notepad` | virtual | annotations | 2 | UPDATE (`text`) / DELETE (clears) | The database notepad, one row: `text` (LF line ends; stored with CRLF like IDA's window), `size` (stored bytes, no NUL). Refuses NULL, NUL bytes and text above 1,024,000 bytes with CRLF and the NUL; INSERT refused. In the GUI an open notepad window shows an UPDATE at IDA's next UI refresh and drops its own unsaved typing |
@@ -74,10 +75,10 @@ Manual refresh procedure:
 | `available_signatures` | virtual | disassembly | 7 | — | `.sig` files IDA would find for this processor: `name`, `title`, `path`, `source` (`idausr`/`idasgn`/`idadir`), `is_startup`, `modules`, `in_list` |
 | `strings` | virtual | data | 10 | — | Use `rebuild_strings()` first; `COUNT(*)` uses optimized count path |
 | `undo_state` | virtual | annotations | 5 | — | One row: `next_undo_label`, `next_redo_label` (IDA's own labels, GUI steps included), `redo_safe`, `last_rollback_steps`, `last_rollback_foreign` |
-| `types` | virtual | types | 18 | INSERT/UPDATE/DELETE | Writable: `name`, `folder_path`, `is_fixed` (struct freeze offsets), `is_bitmask` (enum bitmask), `size` (fixed-struct total via set_struct_size / enum width via set_nbytes); `full_path` read-only; pushdown on `ordinal`/`name` (exact) and `name LIKE 'prefix%'` — avoid `name LIKE '%substr%'` / unfiltered scans on large IDBs |
+| `types` | virtual | types | 17 | INSERT/UPDATE/DELETE | Writable: `name`, `folder_path`, `is_fixed` (struct freeze offsets), `is_bitmask` (enum bitmask), `size` (fixed-struct total via set_struct_size / enum width via set_nbytes); `full_path` read-only; pushdown on `ordinal`/`name` (exact) and `name LIKE 'prefix%'` — avoid `name LIKE '%substr%'` / unfiltered scans on large IDBs |
 | `types_enum_values` | virtual | types | 7 | INSERT/UPDATE/DELETE | Writable: `value_name`, `value`, `comment`; filter by `type_ordinal`; value edits preserve the enum local type ordinal |
-| `types_func_args` | virtual | types | 22 | — | Filter by `type_ordinal` |
-| `types_members` | virtual | types | 19 | INSERT/UPDATE/DELETE | Writable: `member_name`, `member_type`, `offset`, `offset_bits`, `comment`; read-only `is_gap` flags IDA gap placeholders; filter by `type_ordinal`; DELETE is non-collapsing on **any** struct (leaves a gap, preserving the following members' offsets — like IDA's Undefine) and INSERT at a gap offset absorbs it; to compact/repack set `is_fixed` 1→0; refinements preserve the parent local type ordinal and dependent `member_type_ordinal` references |
+| `types_func_args` | virtual | types | 14 | — | Filter by `type_ordinal` |
+| `types_members` | virtual | types | 22 | INSERT/UPDATE/DELETE | Writable: `member_name`, `member_type`, `offset`, `offset_bits`, `comment`; read-only `is_gap` flags IDA gap placeholders; filter by `type_ordinal`; DELETE is non-collapsing on **any** struct (leaves a gap, preserving the following members' offsets — like IDA's Undefine) and INSERT at a gap offset absorbs it; to compact/repack set `is_fixed` 1→0; refinements preserve the parent local type ordinal and dependent `member_type_ordinal` references |
 | `struct_member_xrefs` | virtual | types | 19 | — | Cross-references TO a struct/union member; requires a filter on `type_ordinal`, `type_name`, or `member_id` (unfiltered errors); full nested-member expansion (dotted `member_path`); columns include `xref_from`, `xref_kind`, `function_name`, `instruction_text`, `operand_index` (the struct-offset or struct-typed stack-variable operand), `access_offset` (offset inside the member), `access_size` (NULL when the member's address is taken), `access_root_type` (the structure the access starts from) |
 | `type_gaps` | virtual | types | 4 | — | Free byte ranges in a struct (`gap_offset`, `gap_size`) — where a new field can be inserted; requires a filter on `type_ordinal` or `type_name` |
 | `binary` | virtual | connect | 3 | — | Key/value metadata: `(key, value, type)`, one row per fact, `type ∈ {string, hex, bool, int}` (family-canonical shape). Canonical keys `tool_name`, `tool_version`, `processor`, `filetype`, `image_base`, `entry_point`, `min_addr`, `max_addr`, `is_64bit`, `bits`, `endianness`, `filename`, `summary`, `md5`, `sha256`; idasql extras `idasql_version`, `entry_name`, `funcs_count`, `segments_count`, `names_count`, `strings_count` (orientation only — use `COUNT(*) FROM strings` for canonical string counts), `input_file_path`, `idb_path` |
@@ -116,12 +117,12 @@ Manual refresh procedure:
 | `ir_maturities` | decompiler | 5 | Lifting ladder advertised per tool: `maturity`, `stage`, `ordinal`, `is_default`, `is_ssa` (idasql = 8 rungs, `lvars` default, none SSA) |
 | `ir_v_calls` / `ir_v_mem_writes` / `ir_v_mem_reads` / `ir_v_branches` / `ir_v_arith` | decompiler | 4 | Portable four-column low-IR semantic views over default-maturity `microcode` (`func_addr`, `seq`, `addr`, `op`); classify the op stream. Filter by `func_addr` |
 | `string_refs` | xrefs | 6 | string_addr, string_value, string_length, ref_addr, func_addr, func_name |
-| `types_v_enums` | types | 18 | |
-| `types_v_funcs` | types | 18 | |
+| `types_v_enums` | types | 17 | |
+| `types_v_funcs` | types | 17 | |
 | `types_v_inheritance` | types | 5 | derived_ordinal, derived_name, base_type_name, base_ordinal, base_offset |
-| `types_v_structs` | types | 18 | |
-| `types_v_typedefs` | types | 18 | |
-| `types_v_unions` | types | 18 | |
+| `types_v_structs` | types | 17 | |
+| `types_v_typedefs` | types | 17 | |
+| `types_v_unions` | types | 17 | |
 
 ## Runtime Notes
 

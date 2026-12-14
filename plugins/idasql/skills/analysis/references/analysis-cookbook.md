@@ -10,15 +10,15 @@ Extended query patterns and advanced SQL techniques for binary analysis.
 
 **"Find typedefs that hide pointers (like HANDLE)"**
 ```sql
-SELECT DISTINCT type_name, arg_type, base_type_resolved
+SELECT DISTINCT type_name, arg_type, arg_pointee
 FROM types_func_args
-WHERE is_ptr = 0 AND is_ptr_resolved = 1;
+WHERE arg_kind = 'ptr' AND arg_type NOT LIKE '%*%';
 ```
 
 **"Functions with struct parameters"**
 ```sql
 SELECT type_name, arg_name, arg_type FROM types_func_args
-WHERE arg_index >= 0 AND is_struct = 1;
+WHERE arg_index >= 0 AND arg_kind = 'struct';
 ```
 
 ### Combined Queries
@@ -28,7 +28,7 @@ WHERE arg_index >= 0 AND is_struct = 1;
 SELECT f.name, f.return_type, f.arg_count, r.return_num
 FROM funcs f
 JOIN ctree_v_returns r ON r.func_addr = f.addr
-WHERE f.return_is_integral = 1
+WHERE f.return_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool')
   AND f.arg_count >= 3
   AND r.return_num IS NOT NULL
 ORDER BY r.return_num;
@@ -37,7 +37,7 @@ ORDER BY r.return_num;
 **"Fastcall functions that return pointers"**
 ```sql
 SELECT name, return_type, arg_count FROM funcs
-WHERE calling_conv = 'fastcall' AND return_is_ptr = 1;
+WHERE calling_conv = 'fastcall' AND return_kind = 'ptr';
 ```
 
 ---
@@ -100,7 +100,7 @@ ORDER BY a.arg_num_value DESC;
 ```sql
 SELECT name, size, alignment
 FROM types
-WHERE is_struct = 1 AND size > 0
+WHERE kind = 'struct' AND size > 0
 ORDER BY size DESC
 LIMIT 10;
 ```
@@ -209,25 +209,25 @@ ORDER BY return_count DESC;
 ```sql
 -- Functions returning integers (includes BOOL, DWORD via resolved)
 SELECT type_name FROM types_func_args
-WHERE arg_index = -1 AND is_integral_resolved = 1;
+WHERE arg_index = -1 AND arg_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool');
 
 -- Functions taking exactly 4 pointer arguments
 SELECT type_name, COUNT(*) as ptr_args FROM types_func_args
-WHERE arg_index >= 0 AND is_ptr = 1
+WHERE arg_index >= 0 AND arg_kind = 'ptr'
 GROUP BY type_ordinal HAVING ptr_args = 4;
 
--- Functions with string parameters (char*/wchar_t*)
+-- Candidate character-buffer parameters; unsigned-short pointers are not proof of strings
 SELECT DISTINCT type_name FROM types_func_args
-WHERE arg_index >= 0 AND is_ptr = 1
-  AND base_type_resolved IN ('char', 'wchar_t', 'CHAR', 'WCHAR');
+WHERE arg_index >= 0 AND arg_kind = 'ptr'
+  AND arg_ptr_depth = 1 AND arg_pointee_kind IN ('char', 'uchar', 'ushort');
 
 -- Typedefs hiding pointers (HANDLE, HMODULE, etc.)
 SELECT DISTINCT type_name, arg_type FROM types_func_args
-WHERE is_ptr = 0 AND is_ptr_resolved = 1;
+WHERE arg_kind = 'ptr' AND arg_type NOT LIKE '%*%';
 
 -- Functions returning void pointers
 SELECT type_name FROM types_func_args
-WHERE arg_index = -1 AND is_ptr_resolved = 1 AND is_void_resolved = 1;
+WHERE arg_index = -1 AND arg_kind = 'ptr' AND arg_pointee_kind = 'void';
 ```
 
 ### Loops with System Calls (Performance/Security Hotspots)

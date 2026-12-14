@@ -5,25 +5,25 @@
 ```sql
 -- Functions returning integers (strict: exactly int)
 SELECT type_name FROM types_func_args
-WHERE arg_index = -1 AND is_int = 1;
+WHERE arg_index = -1 AND arg_kind = 'int' AND arg_qualifiers IS NULL;
 
 -- Functions returning integers (loose: includes BOOL, DWORD, LONG)
 SELECT type_name FROM types_func_args
-WHERE arg_index = -1 AND is_integral_resolved = 1;
+WHERE arg_index = -1 AND arg_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool');
 
 -- Functions taking 4 pointer arguments
 SELECT type_name, COUNT(*) as ptr_args FROM types_func_args
-WHERE arg_index >= 0 AND is_ptr = 1
+WHERE arg_index >= 0 AND arg_kind = 'ptr'
 GROUP BY type_ordinal HAVING ptr_args = 4;
 
 -- Functions with string parameters
 SELECT DISTINCT type_name FROM types_func_args
-WHERE arg_index >= 0 AND is_ptr = 1
-  AND base_type_resolved IN ('char', 'wchar_t', 'CHAR', 'WCHAR');
+WHERE arg_index >= 0 AND arg_kind = 'ptr'
+  AND arg_ptr_depth = 1 AND arg_pointee_kind IN ('char', 'uchar', 'ushort');
 
 -- Functions returning void pointers
 SELECT type_name FROM types_func_args
-WHERE arg_index = -1 AND is_ptr_resolved = 1 AND is_void_resolved = 1;
+WHERE arg_index = -1 AND arg_kind = 'ptr' AND arg_pointee_kind = 'void';
 ```
 
 ---
@@ -118,11 +118,11 @@ Discover which structs are most widely used — high-value targets for annotatio
 -- Structs passed as parameters to the most functions
 WITH struct_params AS (
     SELECT DISTINCT tfa.type_ordinal,
-           tfa.base_type_resolved AS struct_name,
+           tfa.arg_resolved AS struct_name,
            tfa.type_name AS func_type
     FROM types_func_args tfa
     WHERE tfa.arg_index >= 0
-      AND tfa.is_struct = 1
+      AND tfa.arg_kind = 'struct'
 )
 SELECT struct_name,
        COUNT(*) AS used_by_funcs
@@ -187,7 +187,7 @@ SELECT t.name, t.size,
        COUNT(*) * 100.0 / MAX(1, (SELECT COUNT(*) FROM types_members WHERE type_ordinal = t.ordinal)) AS ptr_pct
 FROM types t
 JOIN types_members tm ON tm.type_ordinal = t.ordinal
-WHERE tm.mt_is_ptr = 1 AND t.is_struct = 1
+WHERE tm.mt_kind = 'ptr' AND t.kind = 'struct'
 GROUP BY t.ordinal
 HAVING ptr_members >= 3
 ORDER BY ptr_members DESC;

@@ -11,7 +11,7 @@ allowed-tools:
 ## CLI Help (verbatim `idasql --help`)
 
 ```
-idasql v0.0.20 - SQL interface to IDA databases
+idasql v0.0.21 - SQL interface to IDA databases
 Copyright (c) 2024-2026 Elias Bachaalany
 
 Usage: idasql -s <file> [-q <query>] [-f <file>] [-i] [--export <file>]
@@ -136,6 +136,10 @@ Special cases:
   ```
   idasql http start <pid>          # the same as `.http start` in that IDA
   ```
+  Exit 3 means it was not done (nothing changed) and says why. "A dialog is open in IDA": ask
+  the user to close it, then start again. "IDA is busy" (it is still starting, or running
+  something long): wait a few seconds and start again, once. Only "no answer" means that IDA is
+  frozen.
   Exit 4 means its remote control is off. When the user's request needs **that**
   database, switch it on and start again. Never do this for a database the request is
   not about:
@@ -202,6 +206,10 @@ context, or resolve its own `host` in Session Bootstrap below.
 - SQL inputs to `-q`, HTTP `/query`, MCP `idasql_query`, and plugin CLI
   may be one statement or a semicolon-separated script. Semicolons inside
   quoted strings are safe.
+- Inside IDA, SQL is also a script language (`SQL`, `.sql`): File > Script file,
+  Script command (Shift+F2) and `ida -S script.sql` run SQL against the open
+  database, with results in the Output window and failures reported as
+  `statement N (line L): <error>`. See `references/cli-reference.md`, mode 5.
 - **All `/query` responses use the canonical script envelope** — single
   statement = array of one:
   `{success, statement_count, results:[{statement_index, success,
@@ -355,6 +363,8 @@ Use this deterministic mapping for initial routing:
 | SQL from a Python script or plugin inside IDA | `idapython` | `import idasql; idasql.query("SELECT name FROM funcs WHERE size > ?", 100)` |
 | live IDA UI context questions | `ui-context` | `SELECT get_ui_context_json();` (when available) |
 | clickable links to IDA locations / "open it in IDA" | `deep-links` | `SELECT uri FROM deep_links WHERE resource='functions' AND addr=0x... AND view='pseudocode';` (IDA 9.4+ builds) |
+| run a Python script or snippet the user gives you (inside IDA, never a local `python`) | `idapython` | `INSERT INTO idapython_runs(path, show_output) VALUES ('C:/temp/script.py', 1);` |
+| match attached prototypes / function parameter types | `types` | `funcs` return facts joined to `func_params` by `func_addr` |
 | IDA SDK-only logic not in SQL surfaces | `idapython` | `UPDATE runtime_settings SET value='1' WHERE key='enable_idapython'; INSERT INTO idapython_runs(code) VALUES ('print(...)');` |
 | recursive source/structure recovery | `re-source` | start from function + recurse/handoff |
 
@@ -695,10 +705,10 @@ This keeps mutation scope explicit and predictable for both humans and agents.
 | Library functions (recognized by a signature) | `funcs WHERE flags & 4` → `disassembly` |
 | Function containing an address | `func_at(addr)` (tail chunks included) → `disassembly` |
 | A function's chunks | `function_chunks WHERE func_addr = X` → `disassembly` |
-| Functions by return type | `funcs WHERE return_is_integral = 1` |
+| Functions by return type | `funcs WHERE return_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool')` |
 | Functions by arg count | `funcs WHERE arg_count >= N` |
-| Void functions | `funcs WHERE return_is_void = 1` |
-| Pointer-returning functions | `funcs WHERE return_is_ptr = 1` |
+| Void functions | `funcs WHERE return_kind = 'void'` |
+| Pointer-returning functions | `funcs WHERE return_kind = 'ptr'` |
 | Functions by calling convention | `funcs WHERE calling_conv = 'fastcall'` |
 | Rank or triage functions | `func_summary` (blocks, cyclomatic, calls in/out, callers, loops, switches, data reads/writes, frame size, `uses_chkstk`) → `analysis` |
 | Find who calls what | `xrefs` with `kind = 'call'` (`is_code = 1` also includes jumps) |
@@ -725,10 +735,11 @@ This keeps mutation scope explicit and predictable for both humans and agents.
 | Wrapper functions | `ctree_v_returns WHERE returns_call_result = 1` |
 | Variable analysis | `ctree_lvars WHERE func_addr = X` |
 | Type information | `types`, `types_members` |
+| Attached function parameters | `func_params` (filter by exact-start `func_addr`; full semantics in `types`) |
 | Function signatures | `types_func_args` (with type classification) |
 | Functions by return type | `types_func_args WHERE arg_index = -1` |
-| Typedef-aware type queries | `types_func_args` (surface vs resolved) |
-| Hidden pointer types | `types_func_args WHERE is_ptr = 0 AND is_ptr_resolved = 1` |
+| Typedef-aware type queries | `types_func_args` (written type and shared resolved facts) |
+| Hidden pointer types | `types_func_args WHERE arg_kind = 'ptr' AND arg_type NOT LIKE '%*%'` |
 | Manage breakpoints | `breakpoints` (full CRUD) |
 | Modify segments | `segments` (INSERT/UPDATE/DELETE) |
 | Rename decompiler labels | `UPDATE ctree_labels SET name=... WHERE func_addr=... AND label_num=...` |

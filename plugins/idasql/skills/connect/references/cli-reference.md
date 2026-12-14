@@ -59,7 +59,21 @@ idasql -s database.i64 --http 8080
 # Then query via: curl -X POST http://localhost:8080/query --data-binary "SELECT * FROM funcs"
 ```
 
-**5. Export Mode**
+**5. SQL Scripts Inside IDA**
+
+With the idasql plugin loaded, SQL is one of IDA's script languages (named `SQL`, extension
+`.sql`): File > Script file (Alt+F7) runs a `.sql` file, Script command (Shift+F2) runs SQL with
+`SQL` selected (highlighted as you type), and `ida -S script.sql database.i64` runs one at startup.
+Results go to the Output window. The first failing statement stops the script and is reported
+with its line (`statement 2 (line 4): <error>`); under `ida -A` a failing startup script ends IDA
+with exit code 1. SQL only: dot-commands stay in the command line. With `auto_checkpoint` on, a
+script is one undo checkpoint.
+
+```bash
+ida -A -S rename_wrappers.sql database.i64
+```
+
+**6. Export Mode**
 
 If the user asks to export the database as SQL, use:
 ```bash
@@ -81,6 +95,9 @@ idasql -s database.i64 --export dump.sql --export-tables=funcs,segments
 | `--export-tables=X` | Tables to export: `*` (all) or `table1,table2,...` |
 | `--http [port]` | Start HTTP REST server (default: 8080, local mode only) |
 | `--bind <addr>` | Bind address for HTTP/MCP server (default: 127.0.0.1) |
+| `-v, --verbose` | Log all SQL query requests in human-readable format to `stdout` (flushed per request) |
+| `--log-file <file>` | Append human-readable SQL query request logs to `<file>` (combinable with `-v` / `--json-logfile`) |
+| `--json-logfile <file>` | Append JSONL SQL query request logs (one JSON object per completed query) to `<file>` |
 | `--mcp [port]` | Start MCP server (default: random port, use in -i mode) |
 | `-h, --help` | Show help |
 | `--version` | Show version |
@@ -156,8 +173,10 @@ A token is never handed out: a server pinned with one is reported as needing it.
 prints the result (`ok`, `exit`, `pid`, `idb_path`, `message`, and for start `url`, `already`,
 `auth`); `--timeout <s>` (default 10) is how long to wait for that IDA's answer.
 
-Exit codes: 0 done, 1 not found / refused / failed, 2 usage, 3 timed out (IDA busy or frozen),
-4 remote control is off there.
+Exit codes: 0 done, 1 not found / refused / failed, 2 usage, 3 not done in time, 4 remote control
+is off there. Exit 3 always means nothing was changed, and says why: "a dialog is open in IDA"
+(the user closes it, then retry), "IDA is busy" (still starting, or running something long:
+retry in a few seconds), or "no answer" (that IDA is frozen; `idasql rescue <db>` saves its work).
 
 An `idasql -s` session takes no requests: one started with `--http` reports the URL it already
 serves; any other says it serves only when started with `--http` or `--mcp`.

@@ -96,17 +96,15 @@ All detected functions in the binary with prototype information.
 | `flags` | INT | Function flags |
 | `folder_path` | TEXT | RW function folder relative to Function window root; `NULL`/`''` means root |
 | `full_path` | TEXT | RO full dirtree path, including function name |
-| `chunk_count` | INT | RO number of chunks (1 = contiguous); last column |
+| `chunk_count` | INT | RO number of chunks (1 = contiguous) |
 
-**Prototype columns** (populated when type info available):
+**Prototype columns** (populated when type info is available). The eight `return_` facts
+(`kind`, `qualifiers`, `resolved`, `size`, `signed`, `ptr_depth`, `pointee`, `pointee_kind`) use the
+shared canonical vocabulary documented by the `types` skill. The declaration stays in `return_type`.
 
 | Column | Type | Description |
 |--------|------|-------------|
 | `return_type` | TEXT | Return type string (e.g., "int", "void *") |
-| `return_is_ptr` | INT | 1 if return type is pointer |
-| `return_is_int` | INT | 1 if return type is exactly int |
-| `return_is_integral` | INT | 1 if return type is int-like (int, long, DWORD, BOOL) |
-| `return_is_void` | INT | 1 if return type is void |
 | `arg_count` | INT | Number of function arguments |
 | `calling_conv` | TEXT | Calling convention (cdecl, stdcall, fastcall, etc.) |
 
@@ -123,7 +121,7 @@ SELECT name, printf('0x%X', addr) as addr FROM funcs WHERE name LIKE 'sub_%';
 
 -- Functions returning integers with 3+ arguments
 SELECT name, return_type, arg_count FROM funcs
-WHERE return_is_integral = 1 AND arg_count >= 3;
+WHERE return_kind IN ('int','uint','char','uchar','short','ushort','int64','uint64','int8','int128','uint128','bool') AND arg_count >= 3;
 
 -- Functions organized by IDASQL annotation folders
 SELECT addr, name, folder_path
@@ -153,6 +151,14 @@ DELETE FROM funcs WHERE addr = 0x401000;
 ```
 
 Folder paths are relative `/` paths. IDASQL rejects `.`/`..`, duplicate separators, backslashes, non-empty folder deletes, and folder renames whose destination already exists.
+
+### func_params
+
+Read-only parameters of attached function prototypes, without Hex-Rays: `func_addr`, zero-based
+`param_index`, `param_name`, `param_type`, plus eight `param_` facts. `WHERE func_addr = X`
+uses an exact-function-start lookup. Untyped and zero-argument functions have no parameter rows.
+The `types` skill owns the full column semantics and matching recipes; `types_func_args` instead
+describes numbered local function types, not the functions in `funcs`.
 
 ### segments
 Memory segments. Full CRUD: INSERT a region, DELETE it, and UPDATE `start_addr`

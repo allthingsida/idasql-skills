@@ -311,7 +311,7 @@ WITH observed AS (
 candidate_types AS (
     SELECT t.name AS type_name, t.size AS type_size
     FROM types t
-    WHERE t.is_struct = 1 AND t.size > 0
+    WHERE t.kind = 'struct' AND t.size > 0
 )
 SELECT o.offset, printf('0x%X', o.offset) AS hex_offset,
        ct.type_name, ct.type_size

@@ -1,6 +1,6 @@
 ---
 name: types
-description: "IDA type system. Use when asked to create, modify, or apply structs, unions, enums, typedefs, or parse C declarations."
+description: "IDA type system. Use when asked to inspect or match function prototypes, returns and parameters (func_params), resolve typedefs and pointer types, create, modify, or apply structs, unions, enums and typedefs, or parse C declarations."
 allowed-tools:
   - Bash
   - Read
@@ -41,7 +41,7 @@ LIMIT 30;
 -- 2) Large/high-signal structs
 SELECT name, size
 FROM types
-WHERE is_struct = 1
+WHERE kind = 'struct'
 ORDER BY size DESC
 LIMIT 20;
 
@@ -86,11 +86,71 @@ Interpretation guidance:
 
 ---
 
+## Shared type facts
+
+The same read-only facts describe function returns, parameters, local types and members.
+Typedefs are followed using IDA's type system, never by parsing printed declarations.
+The existing declaration text remains available alongside the resolved facts.
+
+| Suffix | Type | Meaning |
+|--------|------|---------|
+| `kind` | TEXT | Canonical SDK-equivalent type family; typedefs resolved |
+| `qualifiers` | TEXT | Top-level `const`, `volatile`, `const volatile`, or NULL |
+| `resolved` | TEXT | Type text with aliases resolved recursively; named aggregates retain their names |
+| `size` | INT | Type size in bytes, NULL when unknown |
+| `signed` | INT | 1 signed, 0 unsigned; NULL for unknown sign or non-integers |
+| `ptr_depth` | INT | Number of pointer levels, 0 for non-pointers |
+| `pointee` | TEXT | Resolved type after all pointer levels; NULL for non-pointers |
+| `pointee_kind` | TEXT | Canonical kind of that final pointed-to type; NULL for non-pointers |
+
+Prefixes: `funcs.return_`, `func_params.param_`, `types_func_args.arg_`, `types_members.mt_`;
+`types` and `local_types` use the suffix alone. Existing `types.size` retains its validated
+write support; `types_members.size` is member storage size, distinct from `mt_size`.
+
+Kinds: `int`, `uint`, `char`, `uchar`, `short`, `ushort`, `int64`, `uint64`, `int8`, `int128`,
+`uint128`, `bool`, `float`, `double`, `ldouble`, `void`, `ptr`, `array`, `func`, `struct`, `union`,
+`enum`, `unknown` (with sized unknown fallbacks where the SDK provides them). Canonical primitive
+kinds follow SDK equality, not the original spelling: on a 32-bit target `__int32` and `_DWORD`
+can have `kind = 'int'`; `signed` still distinguishes known signedness from unknown. Integer
+widths and equivalences follow the database's compiler/ABI, not the host machine.
+
+Exact SDK equality to unqualified `int` is `kind = 'int' AND qualifiers IS NULL`. A
+`const int` has kind `int` and qualifier `const`, while a pointer to const int has kind `ptr`,
+NULL top-level qualifiers and pointee text `const int`. `ptr_depth` does not strip arrays.
+Use `kind IN ('struct','union')` for aggregate values, or `pointee_kind IN ('struct','union')`
+for pointers to aggregates. `is_typedef`, where present, records declaration provenance;
+text inequality alone is not a reliable typedef test.
+
+### func_params
+
+Read-only parameters of the prototype **attached to each function address**, independent of
+Hex-Rays. Columns: `func_addr`, `param_index` (zero-based), `param_name` (empty if unnamed),
+`param_type` (as written), and all eight `param_` facts. Untyped and zero-parameter functions
+produce no rows; a variadic ellipsis is not a declared parameter row. Exact-function-start
+`WHERE func_addr = X` avoids scanning other functions. Row identity combines the owning function
+and parameter index and is the same for full scans and filtered queries.
+
+```sql
+-- Functions returning exactly int with an exactly-int first parameter; further parameters allowed
+SELECT f.addr, f.name, f.prototype
+FROM funcs f JOIN func_params p ON p.func_addr = f.addr
+WHERE f.return_kind = 'int' AND f.return_qualifiers IS NULL
+  AND p.param_index = 0 AND p.param_kind = 'int' AND p.param_qualifiers IS NULL
+ORDER BY f.addr;
+
+-- Parameters pointing to aggregates, including aliases hiding the pointer
+SELECT func_addr, param_index, param_name, param_type, param_pointee
+FROM func_params
+WHERE param_kind = 'ptr' AND param_pointee_kind IN ('struct','union');
+```
+
+Use `funcs.prototype` to edit an attached prototype; `func_params` itself is read-only.
+
 ## Type Tables
 
 ### local_types
 
-Local type declarations as stored in the database.
+Local type declarations as stored in the database, plus all eight unprefixed Shared type facts.
 Use this for quick inventory/filtering of local types; use `types*` tables for deeper editing workflows.
 
 | Column | Type | Description |
@@ -98,8 +158,6 @@ Use this for quick inventory/filtering of local types; use `types*` tables for d
 | `ordinal` | INT | Type ordinal (local type ID) |
 | `name` | TEXT | Type name |
 | `type` | TEXT | Declared type text |
-| `is_struct` | INT | 1=struct |
-| `is_enum` | INT | 1=enum |
 | `is_typedef` | INT | 1=typedef |
 
 ```sql
@@ -111,7 +169,7 @@ For canonical schema and owner mapping, see `../connect/references/schema-catalo
 
 ### types
 
-All local type definitions. Supports INSERT (create struct/union/enum), UPDATE, DELETE, and local type folder organization through `folder_path`.
+All local type definitions, with the shared unprefixed type facts. Supports INSERT (create struct/union/enum), UPDATE, DELETE, and local type folder organization through `folder_path`.
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -119,18 +177,15 @@ All local type definitions. Supports INSERT (create struct/union/enum), UPDATE, 
 | `name` | TEXT | Type name |
 | `folder_path` | TEXT | RW local type folder relative to Local Types root; `NULL`/`''` means root |
 | `full_path` | TEXT | RO full dirtree path, including the type name |
-| `size` | INT | Size in bytes |
-| `kind` | TEXT | struct/union/enum/typedef/func |
-| `is_struct` | INT | 1=struct |
-| `is_union` | INT | 1=union |
-| `is_enum` | INT | 1=enum |
+| `size` | INT | Size in bytes or NULL when unknown |
+| `kind` | TEXT | Resolved canonical kind (see Shared type facts); `is_typedef` records alias provenance |
 
 ```sql
 -- List all structs
-SELECT ordinal, name, size FROM types WHERE is_struct = 1 ORDER BY size DESC;
+SELECT ordinal, name, size FROM types WHERE kind = 'struct' ORDER BY size DESC;
 
 -- List all enums
-SELECT ordinal, name FROM types WHERE is_enum = 1;
+SELECT ordinal, name FROM types WHERE kind = 'enum';
 
 -- Find types by name pattern
 SELECT * FROM types WHERE name LIKE '%CONTEXT%';
@@ -289,6 +344,9 @@ WHERE h.type_name = 'MY_PACKET'
 
 ### types_members
 
+Member types have all eight `mt_` Shared type facts. The structural member flags
+`is_bitfield`, `is_baseclass` and `is_gap` remain independent of the type kind.
+
 Structure and union members. Supports INSERT, UPDATE, and DELETE.
 
 | Column | Type | Description |
@@ -303,9 +361,6 @@ Structure and union members. Supports INSERT, UPDATE, and DELETE.
 | `size_bits` | INT | Member size in bits |
 | `member_type` | TEXT | Type string (e.g., `int`, `void *`, `char[256]`) |
 | `comment` | TEXT | Member comment |
-| `mt_is_ptr` | INT | 1=pointer |
-| `mt_is_array` | INT | 1=array |
-| `mt_is_struct` | INT | 1=embedded struct |
 | `member_type_ordinal` | INT | Referenced local type ordinal, or -1 |
 
 ```sql
@@ -472,7 +527,7 @@ within the enum width") — widen `types.size` or pass an explicit `value`.
 
 ### types_func_args
 
-Function prototype arguments with deep type classification.
+Numbered local function-type arguments with the shared type facts. For attached function prototypes, use `func_params`.
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -483,50 +538,24 @@ Function prototype arguments with deep type classification.
 | `arg_type` | TEXT | Argument type string |
 | `calling_conv` | TEXT | Calling convention (on return row only) |
 
-#### Surface-Level Type Classification
-
-Literal type as written — what you see in the declaration:
-
-| Column | Description |
-|--------|-------------|
-| `is_ptr` | 1 if pointer type |
-| `is_int` | 1 if exactly `int` |
-| `is_integral` | 1 if int-like (int, long, short, char, bool) |
-| `is_float` | 1 if float/double |
-| `is_void` | 1 if void |
-| `is_struct` | 1 if struct/union |
-| `is_array` | 1 if array |
-| `ptr_depth` | Pointer depth (int** = 2) |
-| `base_type` | Type with pointers stripped |
-
-#### Resolved Type Classification
-
-After typedef resolution — what the type actually is:
-
-| Column | Description |
-|--------|-------------|
-| `is_ptr_resolved` | 1 if resolved type is pointer |
-| `is_int_resolved` | 1 if resolved type is exactly int |
-| `is_integral_resolved` | 1 if resolved type is int-like |
-| `is_float_resolved` | 1 if resolved type is float/double |
-| `is_void_resolved` | 1 if resolved type is void |
-| `ptr_depth_resolved` | Pointer depth after resolution |
-| `base_type_resolved` | Resolved type with pointers stripped |
-
-This dual classification is critical for typedef-aware queries. For example, `HANDLE` appears as non-pointer at surface level but resolves to `void *`.
+All `arg_` type facts below use the shared vocabulary. This relation describes **numbered local
+function types** (including a return row at `arg_index = -1`), not prototypes attached to functions.
+Use `func_params` for those. The six identity/declaration columns above are followed by:
+`arg_kind`, `arg_qualifiers`, `arg_resolved`, `arg_size`, `arg_signed`, `arg_ptr_depth`,
+`arg_pointee`, `arg_pointee_kind`.
 
 ```sql
--- Typedefs that hide pointers (HANDLE, HMODULE, etc.)
-SELECT DISTINCT type_name, arg_type, base_type_resolved
+-- Parameters whose pointer is hidden behind an alias, rather than written with '*'
+SELECT type_name, arg_type, arg_resolved, arg_pointee
 FROM types_func_args
-WHERE is_ptr = 0 AND is_ptr_resolved = 1;
+WHERE arg_index >= 0 AND arg_kind = 'ptr' AND arg_type NOT LIKE '%*%';
 
--- Functions with struct parameters
+-- By-value aggregate parameters (not pointers to aggregates)
 SELECT type_name, arg_name, arg_type FROM types_func_args
-WHERE arg_index >= 0 AND is_struct = 1;
+WHERE arg_index >= 0 AND arg_kind IN ('struct', 'union');
 ```
 
-For more `types_func_args` query patterns (string parameters, pointer counts, return type filters), see [references/type-patterns.md](references/type-patterns.md).
+For more examples, see [references/type-patterns.md](references/type-patterns.md).
 
 ---
 
@@ -536,11 +565,11 @@ Convenience views for filtering types:
 
 | View | Description |
 |------|-------------|
-| `types_v_structs` | `SELECT * FROM types WHERE is_struct = 1` |
-| `types_v_unions` | `SELECT * FROM types WHERE is_union = 1` |
-| `types_v_enums` | `SELECT * FROM types WHERE is_enum = 1` |
+| `types_v_structs` | `SELECT * FROM types WHERE kind = 'struct'` |
+| `types_v_unions` | `SELECT * FROM types WHERE kind = 'union'` |
+| `types_v_enums` | `SELECT * FROM types WHERE kind = 'enum'` |
 | `types_v_typedefs` | `SELECT * FROM types WHERE is_typedef = 1` |
-| `types_v_funcs` | `SELECT * FROM types WHERE is_func = 1` |
+| `types_v_funcs` | `SELECT * FROM types WHERE kind = 'func'` |
 | `types_v_inheritance` | Struct/class inheritance relationships (baseclasses from `types_members`) |
 
 ### `types_v_inheritance` view
@@ -756,9 +785,10 @@ For numform helpers (`set_numform*`) and union selection helpers (`set_union_sel
 | `types_members` | Cached | `type_ordinal` | O(1) lookup with constraint; without it iterates all types |
 | `types_enum_values` | Cached | `type_ordinal` | O(1) lookup with constraint |
 | `types_func_args` | Cached | `type_ordinal` | O(1) lookup with constraint |
+| `func_params` | Cached | `func_addr` | O(1) lookup with exact function-start constraint; without it iterates all functions |
 
 **Key rules:**
-- `type_ordinal` constraint pushdown gives O(1) access to a single type's members, enum values, or func args.
+- `type_ordinal` / `func_addr` constraint pushdown gives O(1) access to a single type's members, enum values, func args, or a single function's parameters.
 - Without constraint, these tables iterate all local types. This is usually fast (most binaries have <1000 local types), but prefer filtered queries when you know the target.
 - Type views (`types_v_structs`, etc.) are pre-filtered — use them for categorical queries.
 - `parse_decls()` is the fastest way to seed multiple types at once (single call vs multiple INSERTs).

@@ -603,6 +603,9 @@ WHERE seq = (SELECT MAX(seq) FROM checkpoints WHERE state = 'live');      -- und
 UPDATE runtime_settings SET value = 'off' WHERE key = 'auto_checkpoint';
 ```
 
+A `.sql` script that IDA runs (File > Script file, Shift+F2 with `SQL`, `ida -S`) counts as one
+statement here: all its writes are one checkpoint, undone together.
+
 Per-turn checkpoints for an agent session (a prompt-submit hook that checkpoints every turn, with
 `rollback` / `redo` / `list` / `status` commands): [references/checkpoints.md](references/checkpoints.md).
 
