@@ -465,9 +465,17 @@ WHERE addr = 0x401234;
 UPDATE disasm_calls SET callee_type = NULL WHERE addr = 0x401234;
 ```
 
-Applying `callee_type` on a **direct** call preserves the real callee symbol, so
-re-decompiling the caller afterward is safe (no microcode `INTERR`); on an indirect
-call it types that site. Empty/`NULL` clears the override.
+`callee_type` writes the call-site prototype onto operand 0 (`set_op_tinfo`) instead of
+creating a Hex-Rays user-defined call (`udcall`), so **virtual/member calls** keep their
+member expression and double-click navigation (with an under-typed vtable slot, inside a cast
+to the applied prototype: `((int (__fastcall *)(Reader *, bool))reader->vtable->ReadInt32)(reader, true)`),
+and **direct calls** keep their real callee symbol and navigation without risking a
+microcode `INTERR`. A name in the declaration is ignored; only the prototype applies. Clearing
+it (`NULL`) in a runtime without the decompiler leaves a user-defined call written by idasql
+0.0.21 in place; clear again with the decompiler available. For virtual calls whose vtable layout is already known, prefer fixing
+the vtable struct member's function-pointer type in `types_members` first so every call
+site benefits, and use `callee_type` only when a particular site still mis-infers arguments.
+Empty/`NULL` clears the operand type and any legacy user-defined call override.
 
 The prototype must fit the arguments the call passes. IDA refuses one that does not, and
 the error names the address: `IDA refused callee_type '...' at 0x...: the prototype must

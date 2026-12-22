@@ -52,6 +52,8 @@ WHERE func_addr = 0x140001BD0
 ORDER BY call_addr;
 
 -- 2. Apply an explicit prototype at one call site
+-- The declaration's name (emit_message) is ignored: only the prototype applies, so
+-- an indirect call renders as a cast to it, e.g. ((int (__fastcall *)(...))v5)(...).
 UPDATE disasm_calls
 SET callee_type = 'int __fastcall emit_message(const char *name, const char *target, int flag, const char *tag);'
 WHERE addr = 0x140001C3E;
@@ -64,7 +66,7 @@ SELECT call_arg_addrs(0x140001C3E);
 SELECT decompile(0x140001BD0, 1);
 ```
 
-`disasm_calls.callee_type` is a semantic typing surface. It is different from render-only helpers like `set_union_selection*` and `set_numform*`.
+`disasm_calls.callee_type` is a semantic typing surface backed by operand typing (`set_op_tinfo`, not a synthetic user-defined call), so a virtual call keeps its member expression and double-click navigation; when the vtable slot is under-typed, Hex-Rays shows it inside a cast to the applied prototype (`((int (__fastcall *)(Obj *, int))obj->vtable->Method)(obj, 1)`). For virtual calls with a known vtable struct, fix the vtable member's function-pointer type in `types_members` first so every call site improves, and use `callee_type` only for call sites where Hex-Rays still mis-infers arguments. It is different from render-only helpers like `set_union_selection*` and `set_numform*`.
 
 ## Local Type Seeding (Works Even In Minimal Runtimes)
 

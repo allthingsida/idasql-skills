@@ -27,7 +27,7 @@ the prompt; errors go to stderr.
 
 Configuration (environment or flags):
     IDASQL_URL     default http://127.0.0.1:8080
-    IDASQL_TOKEN   optional bearer token (`.http start <port> <host> <token>`)
+    IDASQL_TOKEN   optional bearer token (`.http start [bindinterface] [port] --token SECRET`)
 
 Checkpoints are IDA undo points: they survive save_database() but not closing the
 database, so they need a long-lived session (the plugin, --http, --mcp).

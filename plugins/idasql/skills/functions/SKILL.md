@@ -280,7 +280,7 @@ INSERT INTO idapython_runs(code, show_output) VALUES ('print("shown in IDA too")
 
 | Function | Description |
 |----------|-------------|
-| `get_ui_context_json()` | Return current UI/widget/context JSON for context-aware prompts (registered everywhere; live UI in the GUI plugin, a `source:"cli"` stub under idalib/CLI) |
+| `get_ui_context_json()` | Return current UI/widget/context JSON for context-aware prompts (registered everywhere; live UI in the GUI plugin, a `capture.source:"cli"` stub under idalib/CLI) |
 
 ```sql
 SELECT get_ui_context_json();

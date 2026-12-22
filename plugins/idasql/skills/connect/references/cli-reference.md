@@ -86,7 +86,7 @@ idasql -s database.i64 --export dump.sql --export-tables=funcs,segments
 | Option | Description |
 |--------|-------------|
 | `-s <file>` | IDA database (`.idb`/`.i64`) **or** raw binary (`.exe`/`.dll`/firmware/etc.) — raw binaries trigger fresh idalib analysis and string-list rebuild; legacy 32-bit `.idb` may return `status:"upgraded"` with `reopen_with` |
-| `--token <token>` | Auth token for HTTP server mode (HTTP only; MCP has no auth) |
+| `--token <token>` | Auth token for HTTP server mode: letters, digits, `-` `.` `_` `~` only (HTTP only; MCP has no auth) |
 | `-q <sql>` | Execute SQL query or semicolon-separated script |
 | `-f <file>` | Execute SQL from file: each statement's results print; the first failing statement stops the script and prints its error after the results before it (exit 1) |
 | `-i` | Interactive REPL mode |
@@ -211,7 +211,7 @@ asking.
 | `.help` | Show available commands |
 | `.http start` | Start HTTP server (reuses a pinned port when no port is given) |
 | `.http stop` | Stop HTTP server |
-| `.http` | Show HTTP server status (start if not running) |
+| `.http` | Show HTTP server status (`.http start` starts it) |
 | `.pin` / `.pin list` / `.pin status` | Show pinned autostart config |
 | `.pin http\|mcp [bindinterface] [port]` | Pin a server; enables autostart. **Omit the port for a fresh random port each launch.** |
 | `.pin set http\|mcp [bindinterface] [port]` | Same, explicit form |

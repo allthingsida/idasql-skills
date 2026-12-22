@@ -1,6 +1,6 @@
 ---
-name: ui-context
-description: "Capture live IDA UI context. Use when the user references what's on screen, what's selected, or asks about the current view in IDA's GUI."
+name: look
+description: "Look at what the user sees in IDA's GUI: the current view, function, address and selection. Use when the user says here, this, what am I looking at, what's selected or what's on my screen in IDA. Not for searching the database (use grep)."
 allowed-tools:
   - Bash
   - Read
@@ -40,6 +40,11 @@ Use this skill for prompts like:
 2. Extract view info: widget type/title and custom-view state.
 3. Extract selection info when present: begin/end and preview text lines.
 4. Extract code anchor info when present: address, function, segment.
+   `code_context.source` says where the address was read: `focused_widget`, or
+   `main_viewer` when the focused widget has no address (for example the Functions
+   list or the command line still has keyboard focus) and the disassembly or
+   pseudocode view behind it shows the position. Treat `main_viewer` as where the
+   user is; mention the focused widget only if it matters to the question.
 5. If `has_address: false`, explain limits and do not invent code context.
 
 ---
@@ -55,7 +60,7 @@ Use this skill for prompts like:
 - `is_chooser_like` (bool): row-based list/chooser widget where row selection is meaningful.
 - `title` (string): the widget's title as IDA reports it.
 
-`main_viewer` carries the same widget fields except `is_chooser_like` (the main viewer is always a viewer, not a chooser).
+`main_viewer` carries the same widget fields except `is_chooser_like`. It is normally the address view (disassembly, pseudocode) behind the focus; when IDA reports no such viewer it falls back to the focused widget itself.
 
 ---
 
@@ -134,13 +139,17 @@ Replace `0x401000` with the captured function/address anchor.
 
 Reuse the most recent snapshot from the same flow (do not auto-refresh unless asked), then continue analysis from that stored anchor.
 
-### 6) Non-address view (for example Local Types chooser)
+### 6) Non-address view (a chooser, the command line, Local Types)
 
 ```sql
 SELECT get_ui_context_json();
 ```
 
-If `has_address: false`, report chooser selection details and state there is no code address anchor in this view.
+Report the chooser selection details. A list or input over a code view (Functions,
+Names, the command line, Output) keeps the disassembly or pseudocode position behind
+it in `code_context` with `source: "main_viewer"`. Local Types is a viewer of its own:
+it is the main viewer, and `code_context` says `has_address: false`. Only then is
+there no code address anchor at all.
 
 ### 7) Plugin API unavailable (CLI/idalib)
 

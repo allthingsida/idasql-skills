@@ -706,6 +706,8 @@ WHERE func_addr = 0x140001BD0
 ORDER BY call_addr;
 
 -- Apply a prototype to one call site
+-- The declaration's name (emit_message) is ignored: only the prototype applies, so
+-- an indirect call renders as a cast to it, e.g. ((int (__fastcall *)(...))v5)(...).
 UPDATE disasm_calls
 SET callee_type = 'int __fastcall emit_message(const char *name, const char *target, int flag, const char *tag);'
 WHERE addr = 0x140001C3E;
@@ -722,7 +724,7 @@ SELECT decompile(0x140001BD0, 1);
 |---------|-------|-------------------------|-------------|
 | `UPDATE funcs SET prototype = ...` / `applied_types` | Function/global address | Semantic | Give a function or global the right declared type |
 | `UPDATE ctree_lvars SET type = ...` | One decompiled local/arg | Semantic | Clean up local pointer/struct inference |
-| `UPDATE disasm_calls SET callee_type = ... WHERE addr = ...` | One call site | Semantic | Fix an indirect call when the callee prototype must be explicit |
+| `UPDATE disasm_calls SET callee_type = ... WHERE addr = ...` | One call site | Semantic | Fix per-site argument recovery via operand typing (`set_op_tinfo`, preserving virtual member syntax & navigation); for vtables, type the `types_members` slot first |
 | `instructions.operand*_format_spec` | One disassembly operand | Render-only | Show enums/struct offsets in listing output |
 | `set_union_selection*` | One decompiler expression | Render-only | Choose a union arm for nicer pseudocode |
 | `set_numform*` | One decompiler expression operand | Render-only | Change numeric rendering without changing base type |

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Look"
+  short_description: "Look at what is on screen in IDA"
+  default_prompt: "Use $look to see the live IDA screen: view, focus, selection and address."

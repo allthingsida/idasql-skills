@@ -167,4 +167,4 @@ WHERE dl.resource = 'functions' AND dl.addr = 0x401130 AND dl.view = 'pseudocode
 - [references/uri-grammar.md](references/uri-grammar.md) — the link format, resources and views
 - [references/handler-setup.md](references/handler-setup.md) — `idasql link register`, coexisting with hcli, links without a handler
 - `connect` — the Output Contract these links belong to
-- `ui-context` — what the user is looking at now (the other direction)
+- `look` — what the user is looking at now (the other direction)

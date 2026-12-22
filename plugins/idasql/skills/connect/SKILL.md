@@ -11,7 +11,7 @@ allowed-tools:
 ## CLI Help (verbatim `idasql --help`)
 
 ```
-idasql v0.0.21 - SQL interface to IDA databases
+idasql v0.0.22 - SQL interface to IDA databases
 Copyright (c) 2024-2026 Elias Bachaalany
 
 Usage: idasql -s <file> [-q <query>] [-f <file>] [-i] [--export <file>]
@@ -20,7 +20,7 @@ Options:
   -s <file>            IDA database (.idb/.i64) OR raw binary (.exe/.dll/firmware/etc.)
                        - raw binaries trigger fresh idalib analysis and string-list rebuild
                        - legacy 32-bit .idb files upgrade to .i64 and require an explicit reopen
-  --token <token>      Auth token for HTTP server mode (MCP has no auth)
+  --token <token>      Auth token for HTTP server mode: letters, digits, - . _ ~ (MCP has no auth)
   -q <sql>             Execute SQL query or semicolon-separated script
   -f <file>            Execute SQL from file
   -i                   Interactive REPL mode
@@ -174,14 +174,15 @@ UPDATE ida_instances SET start = 'http' WHERE pid = 19020;  -- then read its htt
 
 When the request contains an idasql HTTP server URL — typically pasted from the
 clipboard after `.http start` in IDA, e.g.
-`idasql HTTP server at http://127.0.0.1:8134` followed by curl lines — the
+`idasql HTTP server at http://127.0.0.1:8134 (GET /help first)`, or
+`... (token s3cret; GET /help first)` when the server needs a token — the
 database is already open in that server. Talk to it; do **not** start `idasql -s`
 yourself. A URL alone does not identify a GUI plugin: retain the supplied connection
 context, or resolve its own `host` in Session Bootstrap below.
 
 1. `curl <url>/help` first: the endpoints and how to discover the schema.
 2. Send SQL as the raw body of `POST <url>/query` with `--data-binary`. If the
-   pasted text shows an `Authorization: Bearer ...` header, send it with every
+   pasted text names a token, send `Authorization: Bearer <token>` with every
    request (only `GET /` and `GET /help` work without it). A `401` means the
    header is missing or wrong.
 3. Run the Session Bootstrap orientation queries below over HTTP, then route to
@@ -361,7 +362,7 @@ Use this deterministic mapping for initial routing:
 | the database notepad | `annotations` | `SELECT text FROM notepad;` |
 | checkpoint / undo / redo edits, per-turn rollback | `annotations` | `INSERT INTO checkpoints(label) VALUES ('before edits');` then `UPDATE checkpoints SET state='undone' WHERE label='before edits';` |
 | SQL from a Python script or plugin inside IDA | `idapython` | `import idasql; idasql.query("SELECT name FROM funcs WHERE size > ?", 100)` |
-| live IDA UI context questions | `ui-context` | `SELECT get_ui_context_json();` (when available) |
+| live IDA UI context questions | `look` | `SELECT get_ui_context_json();` (when available) |
 | clickable links to IDA locations / "open it in IDA" | `deep-links` | `SELECT uri FROM deep_links WHERE resource='functions' AND addr=0x... AND view='pseudocode';` (IDA 9.4+ builds) |
 | run a Python script or snippet the user gives you (inside IDA, never a local `python`) | `idapython` | `INSERT INTO idapython_runs(path, show_output) VALUES ('C:/temp/script.py', 1);` |
 | match attached prototypes / function parameter types | `types` | `funcs` return facts joined to `func_params` by `func_addr` |
@@ -395,17 +396,18 @@ When prompts span domains, execute in this order:
 
 ---
 
-## UI Context Routing
+## Screen Context Routing (`look`)
 
-For prompts like "what am I looking at?", "what's selected?", "what is on the screen?", "look at what I'm doing", or references to "this/current/that", use the dedicated `ui-context` skill.
+For prompts like "what am I looking at?", "what's selected?", "what is on the screen?", "look at what I'm doing", or references to "this/current/that", use the dedicated `look` skill.
 
-`ui-context` owns:
+`look` owns:
 - `get_ui_context_json()` capture/reuse policy
 - temporal reference rules (`this` vs `that`)
 - response template, examples, and fallback messaging
 
 Runtime caveat:
-- `get_ui_context_json()` is plugin GUI runtime only, not idalib/CLI mode.
+- `get_ui_context_json()` returns live UI state only in the IDA GUI plugin; under idalib/CLI it
+  returns a stub with `available:false` and `capture.source:"cli"`.
 - If unavailable, state that UI context is unavailable and continue with non-UI SQL workflows.
 
 ---
@@ -724,7 +726,7 @@ This keeps mutation scope explicit and predictable for both humans and agents.
 | Create function at EA | `INSERT INTO funcs(addr) VALUES (...)` |
 | View function disassembly | `disasm_func(addr)` (every chunk); `disasm_range(start, end)` for an arbitrary range |
 | View decompiled code | `decompile(addr)` |
-| UI/screen context questions | `ui-context` skill (`get_ui_context_json()`, plugin UI only) |
+| UI/screen context questions | `look` skill (`get_ui_context_json()`, plugin UI only) |
 | Edit decompiler comments | `Resolve writable anchor, then UPDATE pseudocode SET comment = '...' WHERE func_addr = X AND addr = Y` |
 | AST pattern matching | `ctree WHERE func_addr = X` |
 | Call patterns | `ctree_v_calls`, `disasm_calls` |
